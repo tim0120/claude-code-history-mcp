@@ -1,0 +1,59 @@
+{
+  "name": "claude-code-history-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for searching and analyzing Claude Code conversation history with AI-powered summaries",
+  "main": "dist/enhanced-index.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/enhanced-index.ts",
+    "start": "node dist/enhanced-index.js",
+    "setup": "tsx src/setup.ts",
+    "test": "vitest",
+    "index": "node dist/index-conversations.js",
+    "search": "node search.js",
+    "viewer": "node simple-viewer.js",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "claude-code",
+    "claude-desktop",
+    "conversation-history",
+    "search",
+    "ai-summarization",
+    "sqlite",
+    "full-text-search"
+  ],
+  "author": "Timothy Kostolansky",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tim0120/claude-code-history-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tim0120/claude-code-history-mcp/issues"
+  },
+  "homepage": "https://github.com/tim0120/claude-code-history-mcp#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@xenova/transformers": "^2.17.2",
+    "better-sqlite3": "^11.5.0",
+    "chokidar": "^3.6.0",
+    "dotenv": "^16.4.5",
+    "node-fetch": "^3.3.2",
+    "ora": "^8.1.0",
+    "prompts": "^2.4.2",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.9.0",
+    "@types/prompts": "^2.4.9",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.5"
+  }
+}

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Code History Viewer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .stat-number {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .stat-label {
+            color: #666;
+            margin-top: 5px;
+        }
+        .search-box {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 5px;
+            outline: none;
+        }
+        input[type="text"]:focus {
+            border-color: #667eea;
+        }
+        .filters {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+        .filter-btn {
+            padding: 8px 16px;
+            background: #f0f0f0;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .filter-btn.active {
+            background: #667eea;
+            color: white;
+        }
+        .results {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .conversation {
+            padding: 20px;
+            border-bottom: 1px solid #e0e0e0;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .conversation:hover {
+            background: #f8f9fa;
+        }
+        .conversation:last-child {
+            border-bottom: none;
+        }
+        .conv-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 10px;
+        }
+        .conv-title {
+            font-weight: 600;
+            color: #333;
+        }
+        .conv-date {
+            color: #999;
+            font-size: 0.9em;
+        }
+        .conv-summary {
+            color: #666;
+            margin-bottom: 10px;
+            line-height: 1.4;
+        }
+        .tags {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+        .tag {
+            padding: 4px 10px;
+            background: #e3f2fd;
+            color: #1976d2;
+            border-radius: 12px;
+            font-size: 0.85em;
+        }
+        .error-badge {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .success-badge {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+        .details {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            display: none;
+        }
+        .details.show {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Claude Code History</h1>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="stat-number" id="totalConvs">-</div>
+                <div class="stat-label">Conversations</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="totalErrors">-</div>
+                <div class="stat-label">Errors Found</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="resolved">-</div>
+                <div class="stat-label">Resolved</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="topTag">-</div>
+                <div class="stat-label">Top Tag</div>
+            </div>
+        </div>
+
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Search conversations... (e.g., docker, error, GPU)">
+            <div class="filters">
+                <button class="filter-btn" data-filter="errors">Has Errors</button>
+                <button class="filter-btn" data-filter="resolved">Resolved</button>
+                <button class="filter-btn" data-filter="recent">Recent (7 days)</button>
+                <button class="filter-btn" data-filter="docker">Docker</button>
+                <button class="filter-btn" data-filter="python">Python</button>
+            </div>
+        </div>
+
+        <div class="results" id="results">
+            <div class="loading">Loading conversations...</div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3000';
+        let allConversations = [];
+        let activeFilters = new Set();
+
+        async function loadStats() {
+            try {
+                // This would normally call your API
+                // For now, using placeholder data
+                document.getElementById('totalConvs').textContent = '658';
+                document.getElementById('totalErrors').textContent = '1,336';
+                document.getElementById('resolved').textContent = '378';
+                document.getElementById('topTag').textContent = 'Docker';
+            } catch (error) {
+                console.error('Failed to load stats:', error);
+            }
+        }
+
+        async function searchConversations(query = '') {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading">Searching...</div>';
+
+            // This is placeholder data - you'd normally fetch from your API
+            const sampleData = [
+                {
+                    id: '1',
+                    project: 'claude-code-history-mcp',
+                    summary: 'Implemented MCP server for searching Claude Code conversation history with AI summarization using GPT-4o-mini',
+                    date: '2024-11-08',
+                    tags: ['MCP', 'TypeScript', 'SQLite', 'AI'],
+                    errors: 0,
+                    resolved: true
+                },
+                {
+                    id: '2',
+                    project: 'pollux',
+                    summary: 'Debugged Docker container issues with GPU passthrough and NVIDIA drivers',
+                    date: '2024-11-07',
+                    tags: ['Docker', 'GPU', 'NVIDIA', 'debugging'],
+                    errors: 23,
+                    resolved: true
+                },
+                {
+                    id: '3',
+                    project: 'entity-reps',
+                    summary: 'Explored entity representation learning models and implemented custom transformer architecture',
+                    date: '2024-11-06',
+                    tags: ['Python', 'PyTorch', 'ML', 'transformers'],
+                    errors: 5,
+                    resolved: false
+                }
+            ];
+
+            // Filter based on query and active filters
+            let filtered = sampleData;
+
+            if (query) {
+                filtered = filtered.filter(c =>
+                    c.summary.toLowerCase().includes(query.toLowerCase()) ||
+                    c.tags.some(t => t.toLowerCase().includes(query.toLowerCase()))
+                );
+            }
+
+            if (activeFilters.has('errors')) {
+                filtered = filtered.filter(c => c.errors > 0);
+            }
+            if (activeFilters.has('resolved')) {
+                filtered = filtered.filter(c => c.resolved);
+            }
+            if (activeFilters.has('docker')) {
+                filtered = filtered.filter(c => c.tags.includes('Docker'));
+            }
+            if (activeFilters.has('python')) {
+                filtered = filtered.filter(c => c.tags.includes('Python'));
+            }
+
+            displayResults(filtered);
+        }
+
+        function displayResults(conversations) {
+            const resultsDiv = document.getElementById('results');
+
+            if (conversations.length === 0) {
+                resultsDiv.innerHTML = '<div class="loading">No conversations found</div>';
+                return;
+            }
+
+            resultsDiv.innerHTML = conversations.map(conv => `
+                <div class="conversation" onclick="toggleDetails('${conv.id}')">
+                    <div class="conv-header">
+                        <div class="conv-title">${conv.project}</div>
+                        <div class="conv-date">${conv.date}</div>
+                    </div>
+                    <div class="conv-summary">${conv.summary}</div>
+                    <div class="tags">
+                        ${conv.tags.map(tag => `<span class="tag">${tag}</span>`).join('')}
+                        ${conv.errors > 0 ? `<span class="tag error-badge">${conv.errors} errors</span>` : ''}
+                        ${conv.resolved ? '<span class="tag success-badge">✓ Resolved</span>' : ''}
+                    </div>
+                    <div class="details" id="details-${conv.id}">
+                        <strong>Details:</strong><br>
+                        • Messages: ~22<br>
+                        • Tokens: ~5,000<br>
+                        • Duration: 45 minutes<br>
+                        • Key files: index.ts, database.ts<br>
+                        <br>
+                        <strong>Key Interactions:</strong><br>
+                        1. Designed 3-tier architecture for conversation storage<br>
+                        2. Implemented AI summarization with OpenAI API<br>
+                        3. Fixed SQL injection issues with FTS queries<br>
+                        4. Optimized indexing performance with batching
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function toggleDetails(id) {
+            const details = document.getElementById(`details-${id}`);
+            details.classList.toggle('show');
+        }
+
+        // Event listeners
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            searchConversations(e.target.value);
+        });
+
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const filter = btn.dataset.filter;
+                if (activeFilters.has(filter)) {
+                    activeFilters.delete(filter);
+                    btn.classList.remove('active');
+                } else {
+                    activeFilters.add(filter);
+                    btn.classList.add('active');
+                }
+                searchConversations(document.getElementById('searchInput').value);
+            });
+        });
+
+        // Load initial data
+        loadStats();
+        searchConversations();
+    </script>
+</body>
+</html>
