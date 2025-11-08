@@ -1,5 +1,7 @@
 # Claude Code History MCP
 
+> 🤖 **Built with Claude Code** - This entire project was created through pair programming with Claude Code, demonstrating its capability to build tools that enhance its own functionality!
+
 Search and reference your Claude Code conversation history directly from Claude!
 
 ## Features
@@ -13,7 +15,7 @@ Search and reference your Claude Code conversation history directly from Claude!
 
 1. Clone this repository:
 ```bash
-git clone https://github.com/YOUR_USERNAME/claude-code-history-mcp.git
+git clone https://github.com/tim0120/claude-code-history-mcp.git
 cd claude-code-history-mcp
 ```
 
