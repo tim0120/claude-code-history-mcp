@@ -26,6 +26,7 @@ export class EnhancedDatabaseManager {
     try {
       this.db = new Database(dbPath);
       this.initialize();
+      this.runMigrations();
     } catch (error) {
       console.error('Database initialization error:', error);
       if (fs.existsSync(dbPath)) {
@@ -33,6 +34,7 @@ export class EnhancedDatabaseManager {
       }
       this.db = new Database(dbPath);
       this.initialize();
+      this.runMigrations();
     }
   }
 
@@ -222,6 +224,73 @@ export class EnhancedDatabaseManager {
 
       CREATE INDEX IF NOT EXISTS idx_raw_conversation_seq ON raw_messages(conversation_id, sequence_number);
     `);
+  }
+
+  // Run migrations for sync support
+  private runMigrations() {
+    // Check if sync columns already exist
+    const tableInfo = this.db.pragma('table_info(conversations)') as any[];
+    const hasGitRemote = tableInfo.some((col: any) => col.name === 'git_remote');
+
+    if (!hasGitRemote) {
+      console.error('Running migration: Adding sync metadata columns...');
+
+      const migrations = [
+        // Git context
+        'ALTER TABLE conversations ADD COLUMN git_remote TEXT',
+        'ALTER TABLE conversations ADD COLUMN git_branch TEXT',
+        'ALTER TABLE conversations ADD COLUMN git_commit TEXT',
+        'ALTER TABLE conversations ADD COLUMN git_dirty BOOLEAN',
+        // Machine context
+        'ALTER TABLE conversations ADD COLUMN machine_id TEXT',
+        'ALTER TABLE conversations ADD COLUMN hostname TEXT',
+        'ALTER TABLE conversations ADD COLUMN platform TEXT',
+        'ALTER TABLE conversations ADD COLUMN platform_version TEXT',
+        'ALTER TABLE conversations ADD COLUMN username TEXT',
+        'ALTER TABLE conversations ADD COLUMN timezone TEXT',
+        // Path info
+        'ALTER TABLE conversations ADD COLUMN original_path TEXT',
+        'ALTER TABLE conversations ADD COLUMN cwd TEXT',
+        // Token tracking
+        'ALTER TABLE conversations ADD COLUMN input_tokens INTEGER DEFAULT 0',
+        'ALTER TABLE conversations ADD COLUMN output_tokens INTEGER DEFAULT 0',
+        'ALTER TABLE conversations ADD COLUMN cache_read_tokens INTEGER DEFAULT 0',
+        'ALTER TABLE conversations ADD COLUMN cache_creation_tokens INTEGER DEFAULT 0',
+        // Tool stats
+        'ALTER TABLE conversations ADD COLUMN tool_calls_count INTEGER DEFAULT 0',
+        'ALTER TABLE conversations ADD COLUMN files_modified TEXT',
+        // Additional metadata
+        'ALTER TABLE conversations ADD COLUMN claude_version TEXT',
+        'ALTER TABLE conversations ADD COLUMN duration_seconds INTEGER',
+        'ALTER TABLE conversations ADD COLUMN synced_at TEXT',
+        'ALTER TABLE conversations ADD COLUMN sync_source TEXT',
+        'ALTER TABLE conversations ADD COLUMN user_message_count INTEGER DEFAULT 0',
+        'ALTER TABLE conversations ADD COLUMN assistant_message_count INTEGER DEFAULT 0',
+      ];
+
+      for (const sql of migrations) {
+        try {
+          this.db.exec(sql);
+        } catch (e: any) {
+          // Column may already exist, ignore
+          if (!e.message.includes('duplicate column')) {
+            console.error(`Migration warning: ${e.message}`);
+          }
+        }
+      }
+
+      // Create indexes for sync fields
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_git_remote ON conversations(git_remote);
+        CREATE INDEX IF NOT EXISTS idx_git_branch ON conversations(git_branch);
+        CREATE INDEX IF NOT EXISTS idx_machine_id ON conversations(machine_id);
+        CREATE INDEX IF NOT EXISTS idx_platform ON conversations(platform);
+        CREATE INDEX IF NOT EXISTS idx_sync_source ON conversations(sync_source);
+        CREATE INDEX IF NOT EXISTS idx_synced_at ON conversations(synced_at);
+      `);
+
+      console.error('Migration complete: Sync metadata columns added.');
+    }
   }
 
   // Enhanced search with multiple criteria
@@ -443,6 +512,76 @@ export class EnhancedDatabaseManager {
     });
 
     transaction();
+  }
+
+  // Save sync conversation with extended metadata
+  saveSyncConversation(data: any) {
+    const stmt = this.db.prepare(`
+      INSERT OR REPLACE INTO conversations (
+        id, file_path, project_name, started_at, ended_at,
+        message_count, token_count, summary, tags, languages,
+        tools, error_count, success_indicator, ai_model,
+        git_remote, git_branch, git_commit, git_dirty,
+        machine_id, hostname, platform, platform_version,
+        username, timezone, original_path, cwd,
+        input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+        tool_calls_count, files_modified, claude_version,
+        duration_seconds, synced_at, sync_source,
+        user_message_count, assistant_message_count
+      ) VALUES (
+        $id, $filePath, $projectName, $startedAt, $endedAt,
+        $messageCount, $tokenCount, $summary, $tags, $languages,
+        $tools, $errorCount, $successIndicator, $aiModel,
+        $gitRemote, $gitBranch, $gitCommit, $gitDirty,
+        $machineId, $hostname, $platform, $platformVersion,
+        $username, $timezone, $originalPath, $cwd,
+        $inputTokens, $outputTokens, $cacheReadTokens, $cacheCreationTokens,
+        $toolCallsCount, $filesModified, $claudeVersion,
+        $durationSeconds, $syncedAt, $syncSource,
+        $userMessageCount, $assistantMessageCount
+      )
+    `);
+
+    stmt.run({
+      id: data.id,
+      filePath: data.filePath,
+      projectName: data.projectName,
+      startedAt: data.startedAt,
+      endedAt: data.endedAt,
+      messageCount: data.messageCount,
+      tokenCount: data.tokenCount,
+      summary: data.summary,
+      tags: JSON.stringify(data.tags || []),
+      languages: JSON.stringify(data.languages || []),
+      tools: JSON.stringify(data.tools || []),
+      errorCount: data.errorCount || 0,
+      successIndicator: data.successIndicator ? 1 : 0,
+      aiModel: data.aiModel,
+      gitRemote: data.gitRemote,
+      gitBranch: data.gitBranch,
+      gitCommit: data.gitCommit,
+      gitDirty: data.gitDirty != null ? (data.gitDirty ? 1 : 0) : null,
+      machineId: data.machineId,
+      hostname: data.hostname,
+      platform: data.platform,
+      platformVersion: data.platformVersion,
+      username: data.username,
+      timezone: data.timezone,
+      originalPath: data.originalPath,
+      cwd: data.cwd,
+      inputTokens: data.inputTokens || 0,
+      outputTokens: data.outputTokens || 0,
+      cacheReadTokens: data.cacheReadTokens || 0,
+      cacheCreationTokens: data.cacheCreationTokens || 0,
+      toolCallsCount: data.toolCallsCount || 0,
+      filesModified: data.filesModified,
+      claudeVersion: data.claudeVersion,
+      durationSeconds: data.durationSeconds,
+      syncedAt: data.syncedAt,
+      syncSource: data.syncSource || 'sync',
+      userMessageCount: data.userMessageCount || 0,
+      assistantMessageCount: data.assistantMessageCount || 0,
+    });
   }
 
   // Get popular tags
